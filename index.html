@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="slides-format" content="viewport">
+    <title>Татарика 3.0 — Анализ ИС</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <style type="text/tailwindcss">
+        @theme {
+            --color-bg: #0f172a;
+            --color-bg-deep: #020617;
+            --color-surface: #1e293b;
+            --color-text: #f1f5f9;
+            --color-text-secondary: #cbd5e1;
+            --color-text-muted: #94a3b8;
+            --color-accent-1: #10b981;
+            --color-accent-2: #34d399;
+            --color-accent-3: #d4a017;
+            --color-glass-bg: rgba(255,255,255,0.06);
+            --color-glass-border: rgba(255,255,255,0.10);
+            --color-vignette: rgba(0,0,0,0.4);
+            --font-display: 'Playfair Display', serif;
+            --font-body: 'DM Sans', sans-serif;
+        }
+    </style>
+    <style>
+        :root { --color-bg: #0f172a; --color-text: #f1f5f9; --glow-color-rgb: 16,185,129; }
+        *, *::before, *::after { box-sizing: border-box; }
+        html, body { background: var(--color-bg); margin: 0; }
+        body { font-family: 'DM Sans', sans-serif; color: var(--color-text); overflow: hidden; height: 100vh; height: 100dvh; width: 100vw; }
+        /* iOS safe area */
+        .nav-controls { bottom: max(12px, env(safe-area-inset-bottom, 12px)); }
+        .deck { width: 100vw; height: 100vh; position: relative; }
+        .slide { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: var(--color-bg); display: flex; flex-direction: column; align-items: center; justify-content: center; opacity: 0; transform: scale(0.95); transition: opacity 0.7s ease, transform 0.7s ease; pointer-events: none; overflow: hidden; }
+        .slide.active { opacity: 1; transform: scale(1); pointer-events: all; }
+        .slide > .content { position: relative; z-index: 2; width: 100%; max-width: 1100px; padding: clamp(1.5rem, 4vw, 4rem); }
+        .nav-controls { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; z-index: 100; background: var(--color-glass-bg); backdrop-filter: blur(10px); padding: 10px 24px; border-radius: 40px; border: 1px solid var(--color-glass-border); }
+        .nav-btn { width: 40px; height: 40px; border: none; background: var(--color-glass-bg); color: var(--color-accent-1); border-radius: 50%; font-size: 1.2rem; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background 0.3s; }
+        .nav-btn:hover { background: var(--color-glass-border); }
+        .slide-dots { display: flex; gap: 8px; }
+        .slide-dots .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--color-glass-border); cursor: pointer; transition: background 0.3s, transform 0.3s; }
+        .slide-dots .dot.active { background: var(--color-accent-1); transform: scale(1.3); }
+        .slide-counter { font-size: 0.8rem; color: var(--color-text-muted); min-width: 40px; text-align: center; }
+        .reveal { opacity: 0; transform: translateY(20px); }
+        .text-glow { text-shadow: 0 0 20px rgba(16,185,129,0.5), 0 0 40px rgba(16,185,129,0.2); }
+        .stat-glow { text-shadow: 0 0 30px rgba(16,185,129,0.6), 0 0 60px rgba(16,185,129,0.25); }
+        @keyframes glow-pulse { 0%,100%{text-shadow:0 0 20px rgba(16,185,129,0.5),0 0 40px rgba(16,185,129,0.2);}50%{text-shadow:0 0 30px rgba(16,185,129,0.8),0 0 60px rgba(16,185,129,0.3);} }
+        .glow-pulse { animation: glow-pulse 3s ease-in-out infinite; }
+        @keyframes float-slow { 0%{transform:translate(0,0) scale(1);}25%{transform:translate(60px,-50px) scale(1.12);}50%{transform:translate(-40px,40px) scale(0.9);}75%{transform:translate(50px,20px) scale(1.08);}100%{transform:translate(0,0) scale(1);} }
+        @keyframes float-drift { 0%{transform:translate(0,0) scale(1) rotate(0deg);}33%{transform:translate(-50px,-60px) scale(1.15) rotate(3deg);}66%{transform:translate(40px,30px) scale(0.88) rotate(-2deg);}100%{transform:translate(0,0) scale(1) rotate(0deg);} }
+        @keyframes float { 0%,100%{transform:translateY(0);}50%{transform:translateY(-15px);} }
+        .gradient-mesh { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+        .blob { position: absolute; border-radius: 50%; filter: blur(80px); animation: float-slow 10s ease-in-out infinite; }
+        .blob:nth-child(2){animation:float-drift 14s ease-in-out infinite;}
+        .blob:nth-child(3){animation:float-slow 18s ease-in-out infinite reverse;}
+        .slide::before { content:'';position:absolute;inset:0;z-index:1;pointer-events:none;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 512 512' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.7' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");background-repeat:repeat;background-size:256px 256px;opacity:0.03;mix-blend-mode:overlay; }
+        .slide::after { content:'';position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at center,transparent 50%,var(--color-vignette) 100%); }
+        .bar-fill { transition: width 0.8s ease; }
+
+        /* ═══════════════════════════════
+           MOBILE OPTIMIZATIONS
+           ═══════════════════════════════ */
+        @media (max-width: 768px) {
+            body { overflow: hidden; }
+            .slide > .content {
+                padding: 1rem 1rem 5rem 1rem !important;
+                max-width: 100vw;
+            }
+            /* Stack all grids to 1 column */
+            .grid-cols-2, .grid-cols-3, .grid-cols-4, .grid-cols-5 {
+                grid-template-columns: 1fr !important;
+            }
+            /* Override col-span-3 */
+            .col-span-3 { grid-column: span 1 !important; }
+            /* Reduce blob sizes */
+            .blob { transform: scale(0.5) !important; }
+            /* Nav controls mobile */
+            .nav-controls {
+                bottom: 12px;
+                padding: 8px 16px;
+                gap: 10px;
+            }
+            .nav-btn {
+                width: 44px; height: 44px;
+                font-size: 1.4rem;
+            }
+            .slide-dots .dot { width: 8px; height: 8px; }
+            /* Font scaling */
+            .font-display { line-height: 1.2 !important; }
+            /* Reduce emoji hero */
+            .emoji-hero { font-size: 60px !important; }
+            /* Scroll within content area if needed */
+            .slide > .content {
+                overflow-y: auto;
+                max-height: calc(100vh - 70px);
+            }
+            /* Hide particle canvas on mobile for performance */
+            .particle-canvas-ambient { display: none; }
+            /* Crit cards */
+            .crit-card { padding: 0.7rem 0.9rem; }
+        }
+        @media (max-width: 480px) {
+            .slide > .content { padding: 0.75rem 0.75rem 5rem 0.75rem !important; }
+            .nav-controls { padding: 6px 12px; gap: 8px; }
+            .slide-counter { display: none; }
+        }
+
+        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.2s !important; } }
+
+        /* Critique cards */
+        .crit-card { border-left: 4px solid; padding: 1rem 1.2rem; border-radius: 0 12px 12px 0; margin-bottom: 0.75rem; }
+        .crit-red { border-color: #ef4444; background: rgba(239,68,68,0.08); }
+        .crit-yellow { border-color: #f59e0b; background: rgba(245,158,11,0.08); }
+        .crit-green { border-color: #10b981; background: rgba(16,185,129,0.08); }
+    </style>
+</head>
+<body>
+<div class="mouse-spotlight" style="position:fixed;inset:0;z-index:99;pointer-events:none;"></div>
+
+<div class="deck">
+
+<!-- СЛАЙД 1: ТИТУЛЬНЫЙ -->
+<div class="slide slide-1 active" data-slide="1">
+    <div class="gradient-mesh">
+        <div class="blob" style="width:500px;height:500px;top:-100px;right:-100px;background:var(--color-accent-1);opacity:0.15;"></div>
+        <div class="blob" style="width:300px;height:300px;bottom:-80px;left:-60px;background:var(--color-accent-2);opacity:0.12;"></div>
+        <div class="blob" style="width:200px;height:200px;top:40%;left:15%;background:var(--color-accent-3);opacity:0.10;"></div>
+    </div>
+    <canvas class="particle-canvas" style="position:absolute;inset:0;z-index:1;"></canvas>
+    <div class="content text-center">
+        <div style="font-size:90px;margin-bottom:1rem;animation:float 3s ease-in-out infinite;" class="reveal">🏛️</div>
+        <h1 class="font-display text-[clamp(2.2rem,5vw,4.5rem)] font-black bg-linear-to-br from-accent-1 via-accent-2 to-accent-1 bg-clip-text text-transparent tracking-tight mb-4 reveal">Татарика 3.0</h1>
+        <p class="text-[clamp(0.85rem,1.4vw,1.2rem)] font-light text-text-muted tracking-[5px] uppercase reveal mb-6">Анализ информационной системы · Структура · Стоимость · Критика</p>
+        <div class="grid gap-4 mt-6 max-w-2xl mx-auto reveal" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));">
+            <div class="bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-4 text-center">
+                <div class="text-2xl font-black text-accent-1 glow-pulse">82,3 млн ₽</div>
+                <div class="text-xs text-text-muted mt-1">Запрошенный бюджет</div>
+            </div>
+            <div class="bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-4 text-center">
+                <div class="text-2xl font-black text-accent-2">5 модулей</div>
+                <div class="text-xs text-text-muted mt-1">Подсистем системы</div>
+            </div>
+            <div class="bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-4 text-center">
+                <div class="text-2xl font-black text-accent-3">6,4 млн ₽/год</div>
+                <div class="text-xs text-text-muted mt-1">Ежегодная поддержка</div>
+            </div>
+        </div>
+        <p class="text-text-muted text-sm mt-4 reveal">АН РТ · ООО «Эттон Груп» · Казань 2026</p>
+    </div>
+</div>
+
+<!-- СЛАЙД 2: О ПРОЕКТЕ -->
+<div class="slide slide-2" data-slide="2">
+    <div class="gradient-mesh">
+        <div class="blob" style="width:400px;height:400px;top:-60px;right:-60px;background:var(--color-accent-1);opacity:0.08;"></div>
+        <div class="blob" style="width:250px;height:250px;bottom:-40px;left:-40px;background:var(--color-accent-3);opacity:0.07;"></div>
+    </div>
+    <div class="content">
+        <div class="text-accent-1 uppercase tracking-[5px] text-xs font-semibold mb-3 reveal">Контекст проекта</div>
+        <h2 class="font-display text-[clamp(1.8rem,3.5vw,2.8rem)] font-bold mb-6 reveal">Что такое Татарика 3.0?</h2>
+        <div class="grid grid-cols-2 gap-6">
+            <div class="reveal">
+                <div class="bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-6">
+                    <div class="text-3xl mb-3">📚</div>
+                    <h3 class="font-semibold text-accent-2 mb-2">Цель</h3>
+                    <p class="text-text-secondary text-sm leading-relaxed">Единая цифровая экосистема для сохранения и популяризации татарского культурного наследия на двух государственных языках — татарском и русском.</p>
+                </div>
+            </div>
+            <div class="reveal">
+                <div class="bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-6">
+                    <div class="text-3xl mb-3">📊</div>
+                    <h3 class="font-semibold text-accent-2 mb-2">Текущий статус</h3>
+                    <p class="text-text-secondary text-sm leading-relaxed">26 000 статей (65% словника) уже опубликованы. Ежедневно ~3 500 посещений, 900 000 визитов в год, более 1 000 000 просмотров.</p>
+                </div>
+            </div>
+            <div class="reveal">
+                <div class="bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-6">
+                    <div class="text-3xl mb-3">⚖️</div>
+                    <h3 class="font-semibold text-accent-2 mb-2">Основание</h3>
+                    <p class="text-text-secondary text-sm leading-relaxed">Постановление КМ РТ от 25.08.2020 № 730 «Об утверждении государственной программы «Сохранение национальной идентичности татарского народа».</p>
+                </div>
+            </div>
+            <div class="reveal">
+                <div class="bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-6">
+                    <div class="text-3xl mb-3">🏢</div>
+                    <h3 class="font-semibold text-accent-2 mb-2">Разработчик</h3>
+                    <p class="text-text-secondary text-sm leading-relaxed">ООО «Эттон Груп». Заказчик — Институт татарской энциклопедии и регионоведения им. М.Х. Хасанова АН РТ.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- СЛАЙД 3: АРХИТЕКТУРА СИСТЕМЫ -->
+<div class="slide slide-3" data-slide="3">
+    <div class="gradient-mesh">
+        <div class="blob" style="width:350px;height:350px;top:-80px;right:-80px;background:var(--color-accent-1);opacity:0.09;"></div>
+        <div class="blob" style="width:250px;height:250px;bottom:-60px;left:-40px;background:var(--color-accent-2);opacity:0.07;"></div>
+    </div>
+    <div class="content">
+        <div class="text-accent-1 uppercase tracking-[5px] text-xs font-semibold mb-3 reveal">Структура ИС</div>
+        <h2 class="font-display text-[clamp(1.6rem,3vw,2.5rem)] font-bold mb-5 reveal">Архитектура Татарика 3.0</h2>
+        <div class="grid grid-cols-3 gap-4 mb-4">
+            <div class="col-span-3">
+                <div class="bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-4 text-center reveal">
+                    <div class="text-accent-3 font-bold text-lg">🌐 Единая платформа Tatarica 3.0</div>
+                    <div class="text-text-muted text-xs mt-1">Микросервисная архитектура · SSO · Единый поиск (Elasticsearch) · REST API</div>
+                </div>
+            </div>
+        </div>
+        <div class="grid gap-3" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr));">
+            <div class="reveal">
+                <div class="bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-4 text-center hover:-translate-y-1 transition h-full">
+                    <div class="text-2xl mb-2">📖</div>
+                    <div class="font-bold text-accent-1 text-sm">Китап</div>
+                    <div class="text-text-muted text-xs mt-1">Электронная библиотека</div>
+                    <div class="text-xs text-text-secondary mt-2">PDF, EPUB, MP3, MP4 · до 10 000 ед.</div>
+                </div>
+            </div>
+            <div class="reveal">
+                <div class="bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-4 text-center hover:-translate-y-1 transition h-full">
+                    <div class="text-2xl mb-2">🎨</div>
+                    <div class="font-bold text-accent-1 text-sm">Манзара</div>
+                    <div class="text-text-muted text-xs mt-1">Виртуальная галерея</div>
+                    <div class="text-xs text-text-secondary mt-2">3D-туры · OCR · Произведения искусства</div>
+                </div>
+            </div>
+            <div class="reveal">
+                <div class="bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-4 text-center hover:-translate-y-1 transition h-full">
+                    <div class="text-2xl mb-2">🎓</div>
+                    <div class="font-bold text-accent-1 text-sm">Нарасый</div>
+                    <div class="text-text-muted text-xs mt-1">Образовательная платформа</div>
+                    <div class="text-xs text-text-secondary mt-2">LMS · Курсы · Тесты · API edu.tatar.ru</div>
+                </div>
+            </div>
+            <div class="reveal">
+                <div class="bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-4 text-center hover:-translate-y-1 transition h-full">
+                    <div class="text-2xl mb-2">🗺️</div>
+                    <div class="font-bold text-accent-1 text-sm">Саяхат</div>
+                    <div class="text-text-muted text-xs mt-1">Виртуальные экскурсии</div>
+                    <div class="text-xs text-text-secondary mt-2">Геолокация · Карты · POI · S3-хранилище</div>
+                </div>
+            </div>
+            <div class="reveal">
+                <div class="bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-4 text-center hover:-translate-y-1 transition h-full">
+                    <div class="text-2xl mb-2">🏠</div>
+                    <div class="font-bold text-accent-1 text-sm">Энциклопедия</div>
+                    <div class="text-text-muted text-xs mt-1">Ядро платформы</div>
+                    <div class="text-xs text-text-secondary mt-2">40 000+ статей · RU/TT · 3 500 визитов/день</div>
+                </div>
+            </div>
+        </div>
+        <div class="grid grid-cols-3 gap-3 mt-3">
+            <div class="reveal bg-surface rounded-lg p-3 text-center border border-glass-border">
+                <div class="text-accent-2 text-xs font-semibold">🔐 Единый SSO</div>
+                <div class="text-text-muted text-xs">ВКонтакте · Яндекс · Госуслуги</div>
+            </div>
+            <div class="reveal bg-surface rounded-lg p-3 text-center border border-glass-border">
+                <div class="text-accent-2 text-xs font-semibold">🔍 Единый поиск</div>
+                <div class="text-text-muted text-xs">Elasticsearch + ИИ-лемматизация</div>
+            </div>
+            <div class="reveal bg-surface rounded-lg p-3 text-center border border-glass-border">
+                <div class="text-accent-2 text-xs font-semibold">📡 REST API</div>
+                <div class="text-text-muted text-xs">Интеграция всех модулей</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- СЛАЙД 4: ИНФРАСТРУКТУРА -->
+<div class="slide slide-4" data-slide="4">
+    <div class="gradient-mesh">
+        <div class="blob" style="width:400px;height:400px;top:-80px;right:-60px;background:var(--color-accent-3);opacity:0.09;"></div>
+        <div class="blob" style="width:300px;height:300px;bottom:-60px;left:-40px;background:var(--color-accent-1);opacity:0.07;"></div>
+    </div>
+    <div class="content">
+        <div class="text-accent-3 uppercase tracking-[5px] text-xs font-semibold mb-3 reveal">Инфраструктура</div>
+        <h2 class="font-display text-[clamp(1.6rem,3vw,2.5rem)] font-bold mb-5 reveal">Требования к серверам</h2>
+        <div class="grid grid-cols-2 gap-5">
+            <div class="reveal">
+                <h3 class="text-accent-2 font-semibold mb-3 text-sm">📦 Запрошено разработчиками</h3>
+                <div class="space-y-2">
+                    <div style="background:rgba(255,255,255,0.05);border-radius:8px;padding:10px 14px;border:1px solid rgba(255,255,255,0.08);">
+                        <div class="flex justify-between items-center">
+                            <span class="text-sm text-text-secondary">Китап</span>
+                            <span class="text-xs text-accent-1">76 ядер / 168 Гб RAM</span>
+                        </div>
+                        <div class="text-xs text-text-muted">770 Гб SSD · 3.5 Тб HDD</div>
+                    </div>
+                    <div style="background:rgba(255,255,255,0.05);border-radius:8px;padding:10px 14px;border:1px solid rgba(255,255,255,0.08);">
+                        <div class="flex justify-between items-center">
+                            <span class="text-sm text-text-secondary">Манзара</span>
+                            <span class="text-xs text-accent-1">40 ядер / 120 Гб RAM</span>
+                        </div>
+                        <div class="text-xs text-text-muted">760 Гб SSD · 0.5 Тб HDD</div>
+                    </div>
+                    <div style="background:rgba(255,255,255,0.05);border-radius:8px;padding:10px 14px;border:1px solid rgba(255,255,255,0.08);">
+                        <div class="flex justify-between items-center">
+                            <span class="text-sm text-text-secondary">Нарасый</span>
+                            <span class="text-xs text-accent-1">72 ядра / 152 Гб RAM</span>
+                        </div>
+                        <div class="text-xs text-text-muted">460 Гб SSD · 0.5 Тб HDD</div>
+                    </div>
+                    <div style="background:rgba(255,255,255,0.05);border-radius:8px;padding:10px 14px;border:1px solid rgba(255,255,255,0.08);">
+                        <div class="flex justify-between items-center">
+                            <span class="text-sm text-text-secondary">Саяхат</span>
+                            <span class="text-xs text-accent-1">20 ядер / 64 Гб RAM</span>
+                        </div>
+                        <div class="text-xs text-text-muted">400 Гб SSD · 0.5 Тб HDD</div>
+                    </div>
+                    <div style="background:rgba(16,185,129,0.1);border-radius:8px;padding:10px 14px;border:1px solid rgba(16,185,129,0.2);">
+                        <div class="flex justify-between items-center">
+                            <span class="text-sm font-bold text-accent-1">ИТОГО</span>
+                            <span class="text-sm font-bold text-accent-1">208 ядер / 504 Гб</span>
+                        </div>
+                        <div class="text-xs text-text-muted">2 390 Гб SSD · 5 Тб HDD</div>
+                    </div>
+                </div>
+            </div>
+            <div class="reveal">
+                <h3 class="text-accent-2 font-semibold mb-3 text-sm">🖥️ Имеющийся сервер АН РТ</h3>
+                <div style="background:rgba(239,68,68,0.08);border-radius:8px;padding:14px;border:1px solid rgba(239,68,68,0.2);margin-bottom:12px;">
+                    <div class="text-sm text-text-secondary mb-1">Сервер «Татарика» (текущий)</div>
+                    <div class="text-2xl font-bold text-red-400">10 ядер / 32 Гб RAM</div>
+                    <div class="text-sm text-text-muted">46 Тб HDD</div>
+                </div>
+                <div style="background:rgba(239,68,68,0.06);border-radius:8px;padding:12px;border:1px solid rgba(239,68,68,0.15);">
+                    <div class="text-red-400 font-semibold text-sm mb-2">⚠️ Критический дефицит:</div>
+                    <div class="text-xs text-text-secondary leading-relaxed">
+                        Требуется в <span class="text-red-400 font-bold">20,8×</span> больше ядер CPU<br>
+                        Требуется в <span class="text-red-400 font-bold">15,75×</span> больше RAM<br>
+                        Текущих мощностей нет — необходима закупка оборудования<br><br>
+                        <span class="text-yellow-400">Финансирование оборудования не заложено в смету!</span>
+                    </div>
+                </div>
+                <div class="mt-3 text-xs text-text-muted leading-relaxed" style="padding: 10px; background: rgba(255,255,255,0.04); border-radius: 8px;">
+                    Также не рассчитаны: сетевая инфраструктура, GPU-серверы для ИИ, CDN, стоимость лицензий ПО, защита от DDoS, интеграция с картографическими API.
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- СЛАЙД 5: СТОИМОСТЬ ЗАЯВЛЕННАЯ -->
+<div class="slide slide-5" data-slide="5">
+    <div class="gradient-mesh">
+        <div class="blob" style="width:450px;height:450px;top:-100px;right:-80px;background:var(--color-accent-3);opacity:0.12;"></div>
+        <div class="blob" style="width:280px;height:280px;bottom:-60px;left:-40px;background:var(--color-accent-1);opacity:0.08;"></div>
+    </div>
+    <canvas class="particle-canvas-ambient" style="position:absolute;inset:0;z-index:1;"></canvas>
+    <div class="content">
+        <div class="text-accent-3 uppercase tracking-[5px] text-xs font-semibold mb-3 reveal">Бюджет проекта</div>
+        <h2 class="font-display text-[clamp(1.6rem,3vw,2.5rem)] font-bold mb-2 reveal">Заявленная стоимость</h2>
+        <p class="text-text-muted text-sm mb-5 reveal">По данным сметы ООО «Эттон Груп», направленной Министру культуры РТ 29.04.2026</p>
+        <div class="grid grid-cols-2 gap-5">
+            <div class="reveal">
+                <h3 class="text-accent-2 text-sm font-semibold mb-3">Единовременные расходы</h3>
+                <div class="space-y-2">
+                    <div style="padding:10px 14px;background:rgba(255,255,255,0.05);border-radius:8px;border-left:3px solid var(--color-accent-1);">
+                        <div class="flex justify-between">
+                            <span class="text-sm text-text-secondary">Платформа Tatarica</span>
+                            <span class="text-sm text-accent-1 font-bold">~25 млн ₽</span>
+                        </div>
+                    </div>
+                    <div style="padding:10px 14px;background:rgba(255,255,255,0.05);border-radius:8px;border-left:3px solid var(--color-accent-2);">
+                        <div class="flex justify-between">
+                            <span class="text-sm text-text-secondary">Китап (Библиотека)</span>
+                            <span class="text-sm text-accent-2 font-bold">~20 млн ₽</span>
+                        </div>
+                    </div>
+                    <div style="padding:10px 14px;background:rgba(255,255,255,0.05);border-radius:8px;border-left:3px solid var(--color-accent-3);">
+                        <div class="flex justify-between">
+                            <span class="text-sm text-text-secondary">Манзара (Галерея)</span>
+                            <span class="text-sm text-accent-3 font-bold">~15 млн ₽</span>
+                        </div>
+                    </div>
+                    <div style="padding:10px 14px;background:rgba(255,255,255,0.05);border-radius:8px;border-left:3px solid #8b5cf6;">
+                        <div class="flex justify-between">
+                            <span class="text-sm text-text-secondary">Нарасый (Образование)</span>
+                            <span class="text-sm font-bold" style="color:#a78bfa">~15 млн ₽</span>
+                        </div>
+                    </div>
+                    <div style="padding:10px 14px;background:rgba(255,255,255,0.05);border-radius:8px;border-left:3px solid #06b6d4;">
+                        <div class="flex justify-between">
+                            <span class="text-sm text-text-secondary">Саяхат (Экскурсии)</span>
+                            <span class="text-sm font-bold" style="color:#22d3ee">~7 млн ₽</span>
+                        </div>
+                    </div>
+                    <div style="padding:12px 14px;background:rgba(16,185,129,0.12);border-radius:8px;border:1px solid rgba(16,185,129,0.25);">
+                        <div class="flex justify-between">
+                            <span class="font-bold text-text">ИТОГО единовременно</span>
+                            <span class="font-black text-2xl text-accent-1 glow-pulse">82,3 млн ₽</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="reveal">
+                <h3 class="text-accent-2 text-sm font-semibold mb-3">Ежегодные расходы</h3>
+                <div style="padding:20px;background:rgba(255,255,255,0.05);border-radius:12px;border:1px solid rgba(255,255,255,0.10);margin-bottom:16px;">
+                    <div class="text-text-muted text-xs mb-1">Техническая поддержка платформы</div>
+                    <div class="text-3xl font-black text-accent-3">6,38 млн ₽</div>
+                    <div class="text-text-muted text-xs mt-1">в год (ежегодно)</div>
+                </div>
+                <div style="padding:16px;background:rgba(255,255,255,0.04);border-radius:12px;border:1px solid rgba(255,255,255,0.08);">
+                    <div class="text-text-muted text-xs mb-2">Дополнительные проекты АН РТ</div>
+                    <div class="space-y-2">
+                        <div class="flex justify-between text-xs">
+                            <span class="text-text-secondary">Сүзлек (словари)</span>
+                            <span class="text-accent-2">4,9 млн ₽</span>
+                        </div>
+                        <div class="flex justify-between text-xs">
+                            <span class="text-text-secondary">Геоинформ. карта наследия</span>
+                            <span class="text-accent-2">4,5–6,5 млн/год</span>
+                        </div>
+                        <div class="flex justify-between text-xs">
+                            <span class="text-text-secondary">3D-гиды («Дулкын» ИИ)</span>
+                            <span class="text-accent-2">10 млн ₽</span>
+                        </div>
+                        <div class="flex justify-between text-xs">
+                            <span class="text-text-secondary">Платформа «Дулкын»</span>
+                            <span class="text-accent-2">3,6 млн ₽</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- СЛАЙД 6: НЕЗАВИСИМАЯ ОЦЕНКА -->
+<div class="slide slide-6" data-slide="6">
+    <div class="gradient-mesh">
+        <div class="blob" style="width:400px;height:400px;top:-80px;right:-60px;background:#8b5cf6;opacity:0.09;"></div>
+        <div class="blob" style="width:280px;height:280px;bottom:-60px;left:-40px;background:var(--color-accent-1);opacity:0.08;"></div>
+    </div>
+    <div class="content">
+        <div class="text-purple-400 uppercase tracking-[5px] text-xs font-semibold mb-3 reveal">Расчёт стоимости</div>
+        <h2 class="font-display text-[clamp(1.6rem,3vw,2.5rem)] font-bold mb-2 reveal">Независимая оценка трудозатрат</h2>
+        <p class="text-text-muted text-sm mb-4 reveal">Рыночные ставки разработки в Казани/РФ 2025–2026. Оценка по ролям (чел-часы × ставка).</p>
+        <div class="grid grid-cols-2 gap-5">
+            <div class="reveal">
+                <h3 class="text-accent-2 text-sm font-semibold mb-3">По ролям разработчиков</h3>
+                <div class="space-y-2">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-text-muted text-xs" style="min-width:90px;max-width:130px;">Backend (Python/Go)</span>
+                        <div style="flex:1;height:20px;background:rgba(255,255,255,0.06);border-radius:4px;overflow:hidden;">
+                            <div class="bar-fill" data-width="85" style="width:0%;height:100%;background:linear-gradient(to right,#10b981,#34d399);border-radius:4px;"></div>
+                        </div>
+                        <span class="text-accent-1 text-xs text-right font-bold" style="min-width:60px;">~18 млн ₽</span>
+                    </div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-text-muted text-xs" style="min-width:90px;max-width:130px;">Frontend (React/Vue)</span>
+                        <div style="flex:1;height:20px;background:rgba(255,255,255,0.06);border-radius:4px;overflow:hidden;">
+                            <div class="bar-fill" data-width="65" style="width:0%;height:100%;background:linear-gradient(to right,#10b981,#34d399);border-radius:4px;"></div>
+                        </div>
+                        <span class="text-accent-1 text-xs text-right font-bold" style="min-width:60px;">~14 млн ₽</span>
+                    </div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-text-muted text-xs" style="min-width:90px;max-width:130px;">UX/UI дизайн</span>
+                        <div style="flex:1;height:20px;background:rgba(255,255,255,0.06);border-radius:4px;overflow:hidden;">
+                            <div class="bar-fill" data-width="30" style="width:0%;height:100%;background:linear-gradient(to right,#d4a017,#fbbf24);border-radius:4px;"></div>
+                        </div>
+                        <span class="text-accent-3 text-xs text-right font-bold" style="min-width:60px;">~6 млн ₽</span>
+                    </div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-text-muted text-xs" style="min-width:90px;max-width:130px;">DevOps / инфраструктура</span>
+                        <div style="flex:1;height:20px;background:rgba(255,255,255,0.06);border-radius:4px;overflow:hidden;">
+                            <div class="bar-fill" data-width="25" style="width:0%;height:100%;background:linear-gradient(to right,#d4a017,#fbbf24);border-radius:4px;"></div>
+                        </div>
+                        <span class="text-accent-3 text-xs text-right font-bold" style="min-width:60px;">~5 млн ₽</span>
+                    </div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-text-muted text-xs" style="min-width:90px;max-width:130px;">QA / тестирование</span>
+                        <div style="flex:1;height:20px;background:rgba(255,255,255,0.06);border-radius:4px;overflow:hidden;">
+                            <div class="bar-fill" data-width="20" style="width:0%;height:100%;background:linear-gradient(to right,#06b6d4,#22d3ee);border-radius:4px;"></div>
+                        </div>
+                        <span style="color:#22d3ee;min-width:60px;" class="text-xs text-right font-bold">~4 млн ₽</span>
+                    </div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-text-muted text-xs" style="min-width:90px;max-width:130px;">ИИ / ML (TTS, поиск)</span>
+                        <div style="flex:1;height:20px;background:rgba(255,255,255,0.06);border-radius:4px;overflow:hidden;">
+                            <div class="bar-fill" data-width="40" style="width:0%;height:100%;background:linear-gradient(to right,#8b5cf6,#a78bfa);border-radius:4px;"></div>
+                        </div>
+                        <span style="color:#a78bfa;min-width:60px;" class="text-xs text-right font-bold">~8 млн ₽</span>
+                    </div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-text-muted text-xs" style="min-width:90px;max-width:130px;">Аналитика / PM</span>
+                        <div style="flex:1;height:20px;background:rgba(255,255,255,0.06);border-radius:4px;overflow:hidden;">
+                            <div class="bar-fill" data-width="15" style="width:0%;height:100%;background:linear-gradient(to right,#ef4444,#f87171);border-radius:4px;"></div>
+                        </div>
+                        <span class="text-red-400 text-xs text-right font-bold" style="min-width:60px;">~3 млн ₽</span>
+                    </div>
+                </div>
+            </div>
+            <div class="reveal">
+                <h3 class="text-accent-2 text-sm font-semibold mb-3">Итоговая оценка</h3>
+                <div style="padding:16px;background:rgba(16,185,129,0.08);border-radius:12px;border:1px solid rgba(16,185,129,0.2);margin-bottom:12px;">
+                    <div class="text-text-muted text-xs mb-1">Разработка ПО (5 модулей)</div>
+                    <div class="text-3xl font-black text-accent-1">~58 млн ₽</div>
+                    <div class="text-text-muted text-xs mt-1">по рыночным ставкам РФ</div>
+                </div>
+                <div style="padding:16px;background:rgba(239,68,68,0.06);border-radius:12px;border:1px solid rgba(239,68,68,0.15);margin-bottom:12px;">
+                    <div class="text-red-400 text-xs mb-1">Оборудование (не в смете!)</div>
+                    <div class="text-2xl font-black text-red-400">+15–25 млн ₽</div>
+                    <div class="text-text-muted text-xs mt-1">серверы, сеть, ЦОД</div>
+                </div>
+                <div style="padding:16px;background:rgba(245,158,11,0.06);border-radius:12px;border:1px solid rgba(245,158,11,0.15);">
+                    <div class="text-yellow-400 text-xs mb-1">Полная реальная стоимость</div>
+                    <div class="text-2xl font-black text-yellow-400">~73–83 млн ₽</div>
+                    <div class="text-text-muted text-xs mt-1">При условии детальной сметы</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- СЛАЙД 7: СРАВНЕНИЕ -->
+<div class="slide slide-7" data-slide="7">
+    <div class="gradient-mesh">
+        <div class="blob" style="width:400px;height:400px;top:-80px;right:-60px;background:var(--color-accent-1);opacity:0.09;"></div>
+        <div class="blob" style="width:280px;height:280px;bottom:-60px;left:-40px;background:#ef4444;opacity:0.07;"></div>
+    </div>
+    <div class="content">
+        <div class="text-accent-1 uppercase tracking-[5px] text-xs font-semibold mb-3 reveal">Сравнительный анализ</div>
+        <h2 class="font-display text-[clamp(1.6rem,3vw,2.5rem)] font-bold mb-5 reveal">Заявленная vs Рыночная стоимость</h2>
+        <div class="grid grid-cols-3 gap-4 mb-5">
+            <div class="reveal">
+                <div style="background:rgba(16,185,129,0.08);border-radius:12px;border:1px solid rgba(16,185,129,0.2);padding:20px;text-align:center;">
+                    <div class="text-text-muted text-xs mb-2">Заявлено (ПО)</div>
+                    <div class="text-3xl font-black text-accent-1 glow-pulse">82,3 млн</div>
+                    <div class="text-text-muted text-xs mt-1">только разработка</div>
+                </div>
+            </div>
+            <div class="reveal">
+                <div style="background:rgba(245,158,11,0.08);border-radius:12px;border:1px solid rgba(245,158,11,0.2);padding:20px;text-align:center;">
+                    <div class="text-text-muted text-xs mb-2">Рынок (ПО)</div>
+                    <div class="text-3xl font-black text-accent-3">~58 млн</div>
+                    <div class="text-text-muted text-xs mt-1">при декомпозиции по ролям</div>
+                </div>
+            </div>
+            <div class="reveal">
+                <div style="background:rgba(239,68,68,0.08);border-radius:12px;border:1px solid rgba(239,68,68,0.2);padding:20px;text-align:center;">
+                    <div class="text-text-muted text-xs mb-2">Реальная полная</div>
+                    <div class="text-3xl font-black text-red-400">~98–107 млн</div>
+                    <div class="text-text-muted text-xs mt-1">ПО + оборудование + интеграции</div>
+                </div>
+            </div>
+        </div>
+        <div class="grid grid-cols-2 gap-5">
+            <div class="reveal">
+                <h3 class="text-yellow-400 text-sm font-semibold mb-3">⚠️ Что завышено?</h3>
+                <div class="space-y-2">
+                    <div class="crit-card crit-yellow">
+                        <div class="text-sm font-semibold text-yellow-400">Серверные мощности</div>
+                        <div class="text-xs text-text-secondary">208 ядер CPU + 504 Гб RAM при 5 000 посещений/сутки — превышает типовые нормы в 4–6×</div>
+                    </div>
+                    <div class="crit-card crit-yellow">
+                        <div class="text-sm font-semibold text-yellow-400">Дублирование модулей</div>
+                        <div class="text-xs text-text-secondary">4 независимые системы авторизации и поиска вместо единых сервисов</div>
+                    </div>
+                </div>
+            </div>
+            <div class="reveal">
+                <h3 class="text-red-400 text-sm font-semibold mb-3">❌ Что не учтено?</h3>
+                <div class="space-y-2">
+                    <div class="crit-card crit-red">
+                        <div class="text-sm font-semibold text-red-400">Оборудование</div>
+                        <div class="text-xs text-text-secondary">Закупка серверов — 15–25 млн ₽ — отсутствует в смете</div>
+                    </div>
+                    <div class="crit-card crit-red">
+                        <div class="text-sm font-semibold text-red-400">Лицензии и интеграции</div>
+                        <div class="text-xs text-text-secondary">ОС, СУБД, картографические API (Яндекс, 2ГИС), TTS/STT, GPU-серверы — не рассчитаны</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- СЛАЙД 8: КРИТИКА -->
+<div class="slide slide-8" data-slide="8">
+    <div class="gradient-mesh">
+        <div class="blob" style="width:450px;height:450px;top:-100px;right:-80px;background:#ef4444;opacity:0.10;"></div>
+        <div class="blob" style="width:280px;height:280px;bottom:-60px;left:-40px;background:#f59e0b;opacity:0.08;"></div>
+    </div>
+    <canvas class="particle-canvas-ambient" style="position:absolute;inset:0;z-index:1;"></canvas>
+    <div class="content">
+        <div class="text-red-400 uppercase tracking-[5px] text-xs font-semibold mb-3 reveal">Критический анализ</div>
+        <h2 class="font-display text-[clamp(1.6rem,3vw,2.5rem)] font-bold mb-5 reveal">Ключевые проблемы документации</h2>
+        <div class="grid grid-cols-3 gap-4">
+            <div class="reveal">
+                <div style="background:rgba(239,68,68,0.07);border-radius:12px;border:1px solid rgba(239,68,68,0.18);padding:16px;height:100%;">
+                    <div class="text-2xl mb-2">🔴</div>
+                    <h3 class="font-bold text-red-400 text-sm mb-2">Неполная смета</h3>
+                    <p class="text-xs text-text-secondary leading-relaxed">Смета охватывает только разработку ПО. Оборудование, сетевая инфраструктура, CDN, GPU, лицензии и интеграция со сторонними API отсутствуют. Реальный бюджет на 20–30% выше.</p>
+                </div>
+            </div>
+            <div class="reveal">
+                <div style="background:rgba(239,68,68,0.07);border-radius:12px;border:1px solid rgba(239,68,68,0.18);padding:16px;height:100%;">
+                    <div class="text-2xl mb-2">🔴</div>
+                    <h3 class="font-bold text-red-400 text-sm mb-2">Избыточные требования</h3>
+                    <p class="text-xs text-text-secondary leading-relaxed">208 ядер CPU и 504 Гб RAM при прогнозируемой нагрузке 5 000 посещений/сутки. Типичная нагрузка такого уровня требует 16–32 ядра и 64–128 Гб RAM. Завышение в 4–6 раз без обоснования.</p>
+                </div>
+            </div>
+            <div class="reveal">
+                <div style="background:rgba(239,68,68,0.07);border-radius:12px;border:1px solid rgba(239,68,68,0.18);padding:16px;height:100%;">
+                    <div class="text-2xl mb-2">🔴</div>
+                    <h3 class="font-bold text-red-400 text-sm mb-2">Дублирование функций</h3>
+                    <p class="text-xs text-text-secondary leading-relaxed">4 независимые системы авторизации (SSO) и 4 поисковых движка вместо единых сервисов. Это делает невозможным единый аккаунт и сквозной поиск, заявленный в целях.</p>
+                </div>
+            </div>
+            <div class="reveal">
+                <div style="background:rgba(245,158,11,0.07);border-radius:12px;border:1px solid rgba(245,158,11,0.18);padding:16px;height:100%;">
+                    <div class="text-2xl mb-2">🟡</div>
+                    <h3 class="font-bold text-yellow-400 text-sm mb-2">Размытые даты ТЗ</h3>
+                    <p class="text-xs text-text-secondary leading-relaxed">Плановые сроки разработки в ТЗ указаны как «[дата]» — не заполнены. Нет конкретного calendar plan, нет milestone'ов с ответственными лицами.</p>
+                </div>
+            </div>
+            <div class="reveal">
+                <div style="background:rgba(245,158,11,0.07);border-radius:12px;border:1px solid rgba(245,158,11,0.18);padding:16px;height:100%;">
+                    <div class="text-2xl mb-2">🟡</div>
+                    <h3 class="font-bold text-yellow-400 text-sm mb-2">Отсутствие конкурентного анализа</h3>
+                    <p class="text-xs text-text-secondary leading-relaxed">Не проведён сравнительный анализ стоимости: собственные серверы vs аренда ЦОД. Для систем с 5 000 посещений/сутки облачное размещение (Яндекс.Облако) существенно дешевле.</p>
+                </div>
+            </div>
+            <div class="reveal">
+                <div style="background:rgba(245,158,11,0.07);border-radius:12px;border:1px solid rgba(245,158,11,0.18);padding:16px;height:100%;">
+                    <div class="text-2xl mb-2">🟡</div>
+                    <h3 class="font-bold text-yellow-400 text-sm mb-2">Риски дублирования с Сүзлек</h3>
+                    <p class="text-xs text-text-secondary leading-relaxed">Проект «Сүзлек» (4,9 млн ₽) решает задачи лемматизации и поиска, которые также заявлены в Tatarica. Без координации возможно двойное финансирование схожего функционала.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- СЛАЙД 9: РЕКОМЕНДАЦИИ -->
+<div class="slide slide-9" data-slide="9">
+    <div class="gradient-mesh">
+        <div class="blob" style="width:400px;height:400px;top:-80px;right:-60px;background:var(--color-accent-1);opacity:0.10;"></div>
+        <div class="blob" style="width:280px;height:280px;bottom:-60px;left:-40px;background:var(--color-accent-2);opacity:0.08;"></div>
+    </div>
+    <div class="content">
+        <div class="text-accent-1 uppercase tracking-[5px] text-xs font-semibold mb-3 reveal">Рекомендации</div>
+        <h2 class="font-display text-[clamp(1.6rem,3vw,2.5rem)] font-bold mb-5 reveal">Что необходимо сделать</h2>
+        <div class="grid grid-cols-2 gap-5">
+            <div class="reveal">
+                <h3 class="text-accent-2 text-sm font-semibold mb-3">🔧 Технические требования</h3>
+                <div class="space-y-2">
+                    <div class="crit-card crit-green">
+                        <div class="text-sm font-semibold text-accent-1">1. Единая система авторизации (SSO)</div>
+                        <div class="text-xs text-text-secondary">Один сервис аутентификации для всех 5 модулей — экономия ~3–5 млн ₽</div>
+                    </div>
+                    <div class="crit-card crit-green">
+                        <div class="text-sm font-semibold text-accent-1">2. Единый поисковый сервис</div>
+                        <div class="text-xs text-text-secondary">Выделенный Elasticsearch-кластер с интеграцией «Сүзлек» — исключает дублирование</div>
+                    </div>
+                    <div class="crit-card crit-green">
+                        <div class="text-sm font-semibold text-accent-1">3. Пересмотр серверных требований</div>
+                        <div class="text-xs text-text-secondary">Уточнить формулы расчёта нагрузки — целевой показатель 5 000 посещений/сутки</div>
+                    </div>
+                </div>
+            </div>
+            <div class="reveal">
+                <h3 class="text-accent-2 text-sm font-semibold mb-3">💰 Финансовые требования</h3>
+                <div class="space-y-2">
+                    <div class="crit-card crit-green">
+                        <div class="text-sm font-semibold text-accent-1">4. Детализированная смета</div>
+                        <div class="text-xs text-text-secondary">Разбивка по ролям (аналитик, backend, frontend, QA, DevOps) + оборудование + лицензии</div>
+                    </div>
+                    <div class="crit-card crit-green">
+                        <div class="text-sm font-semibold text-accent-1">5. Анализ own vs cloud</div>
+                        <div class="text-xs text-text-secondary">Сравнение: собственные серверы АН РТ vs аренда Яндекс.Облако / Selectel ЦОД</div>
+                    </div>
+                    <div class="crit-card crit-green">
+                        <div class="text-sm font-semibold text-accent-1">6. Координация с ИТЭР, ИА, ИПС, ИЯЛИ</div>
+                        <div class="text-xs text-text-secondary">Совместное заседание для выявления дублирующих функций и снижения затрат</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="reveal mt-4 p-4 rounded-xl" style="background:rgba(16,185,129,0.06);border:1px solid rgba(16,185,129,0.15);">
+            <div class="text-accent-1 text-sm font-semibold mb-1">💡 Главный вывод:</div>
+            <div class="text-text-secondary text-sm">Выделение средств на разработку ПО без решения вопроса с финансированием оборудования <span class="text-yellow-400 font-semibold">нецелесообразно</span>. Требуется полный пересмотр сметы с включением всех статей расходов.</div>
+        </div>
+    </div>
+</div>
+
+<!-- СЛАЙД 10: ВЫВОДЫ -->
+<div class="slide slide-10" data-slide="10">
+    <div class="gradient-mesh">
+        <div class="blob" style="width:500px;height:500px;top:-100px;right:-80px;background:var(--color-accent-1);opacity:0.14;"></div>
+        <div class="blob" style="width:350px;height:350px;bottom:-80px;left:-60px;background:var(--color-accent-2);opacity:0.10;"></div>
+        <div class="blob" style="width:200px;height:200px;top:40%;left:20%;background:var(--color-accent-3);opacity:0.09;"></div>
+    </div>
+    <canvas class="particle-canvas" style="position:absolute;inset:0;z-index:1;"></canvas>
+    <div class="content text-center">
+        <div style="font-size:80px;margin-bottom:1rem;animation:float 3s ease-in-out infinite;" class="reveal">🎯</div>
+        <h2 class="font-display text-[clamp(1.8rem,4vw,3.5rem)] font-black bg-linear-to-br from-accent-1 via-accent-2 to-accent-1 bg-clip-text text-transparent mb-4 reveal">Итоговые выводы</h2>
+        <div class="grid grid-cols-2 gap-4 mt-6 max-w-3xl mx-auto text-left">
+            <div class="reveal bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-5">
+                <div class="text-accent-1 font-bold text-sm mb-2">✅ Сильные стороны</div>
+                <ul class="text-xs text-text-secondary space-y-1">
+                    <li>• Проработанная микросервисная архитектура</li>
+                    <li>• Требования к безопасности (DDoS, JWT, rate limiting)</li>
+                    <li>• Двуязычность на уровне всех метаданных</li>
+                    <li>• Поддержка доступности (WCAG, скринридеры)</li>
+                    <li>• 26 000 статей уже готово — контент-база есть</li>
+                </ul>
+            </div>
+            <div class="reveal bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-5">
+                <div class="text-red-400 font-bold text-sm mb-2">❌ Слабые стороны</div>
+                <ul class="text-xs text-text-secondary space-y-1">
+                    <li>• Смета без оборудования, лицензий, CDN</li>
+                    <li>• Завышение серверных требований в 4–6×</li>
+                    <li>• 4 независимые системы авторизации и поиска</li>
+                    <li>• Незаполненные даты в ТЗ</li>
+                    <li>• Риск дублирования с проектом «Сүзлек»</li>
+                </ul>
+            </div>
+        </div>
+        <div class="reveal mt-6 grid grid-cols-3 gap-3 max-w-3xl mx-auto">
+            <div class="bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-3 text-center">
+                <div class="text-xl font-black text-accent-1">+24,3 млн ₽</div>
+                <div class="text-xs text-text-muted">Не учтено в смете</div>
+            </div>
+            <div class="bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-3 text-center">
+                <div class="text-xl font-black text-yellow-400">4–6×</div>
+                <div class="text-xs text-text-muted">Завышение серверов</div>
+            </div>
+            <div class="bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl p-3 text-center">
+                <div class="text-xl font-black text-red-400">0 млн ₽</div>
+                <div class="text-xs text-text-muted">Заложено на оборудование</div>
+            </div>
+        </div>
+        <p class="text-text-muted text-xs mt-5 reveal">Анализ подготовлен на основе документации АН РТ, ТЗ и справки Тимерханова А.А. · Май 2026</p>
+    </div>
+</div>
+
+</div>
+
+<!-- НАВИГАЦИЯ -->
+<div class="nav-controls">
+    <button class="nav-btn" onclick="changeSlide(-1)">&#8249;</button>
+    <div class="slide-dots" id="dots"></div>
+    <button class="nav-btn" onclick="changeSlide(1)">&#8250;</button>
+    <span class="slide-counter" id="counter">1 / 10</span>
+</div>
+
+<script>
+let current = 1;
+const total = document.querySelectorAll('.slide').length;
+const dotsContainer = document.getElementById('dots');
+const counter = document.getElementById('counter');
+for(let i=1;i<=total;i++){const dot=document.createElement('div');dot.className='dot'+(i===1?' active':'');dot.onclick=()=>goToSlide(i);dotsContainer.appendChild(dot);}
+function goToSlide(n){
+    const prev=document.querySelector('.slide.active');
+    const next=document.querySelector('.slide[data-slide="'+n+'"]');
+    if(prev)prev.classList.remove('active');
+    if(next){next.classList.add('active');animateSlide(next);}
+    current=n;updateNav();
+}
+function changeSlide(dir){let next=current+dir;if(next<1)next=total;if(next>total)next=1;goToSlide(next);}
+function updateNav(){document.querySelectorAll('.dot').forEach((d,i)=>{d.classList.toggle('active',i+1===current)});counter.textContent=current+' / '+total;}
+document.addEventListener('keydown',(e)=>{if(e.key==='ArrowRight'||e.key===' '){e.preventDefault();changeSlide(1);}if(e.key==='ArrowLeft'){e.preventDefault();changeSlide(-1);}});
+let touchStartX=0;
+document.addEventListener('touchstart',(e)=>{touchStartX=e.touches[0].clientX;});
+document.addEventListener('touchend',(e)=>{const diff=touchStartX-e.changedTouches[0].clientX;if(Math.abs(diff)>50)changeSlide(diff>0?1:-1);});
+
+function animateSlide(slide){
+    slide.querySelectorAll('.reveal').forEach((el,i)=>{
+        el.style.transition='none';el.style.opacity='0';el.style.transform='translateY(20px)';
+        el.offsetHeight;
+        const delay=i*0.08;
+        el.style.transition='opacity 0.35s ease '+delay+'s, transform 0.35s ease '+delay+'s';
+        el.style.opacity='1';el.style.transform='translateY(0px)';
+    });
+    slide.querySelectorAll('.bar-fill:not(.fill-init)').forEach((bar,i)=>{
+        bar.classList.add('fill-init');
+        bar.style.width='0%';bar.style.transition='width 0.7s ease '+(i*0.1)+'s';
+        bar.offsetHeight;bar.style.width=bar.dataset.width+'%';
+    });
+}
+
+document.addEventListener('mousemove',(e)=>{
+    const spotlight=document.querySelector('.mouse-spotlight');
+    if(spotlight){spotlight.style.background='radial-gradient(600px circle at '+e.clientX+'px '+e.clientY+'px, rgba(16,185,129,0.06), transparent 40%)';}
+});
+
+window.initParticles=function(canvas,options){
+    if(!canvas)return;
+    const ctx=canvas.getContext('2d');
+    canvas.width=canvas.offsetWidth;canvas.height=canvas.offsetHeight;
+    const interactive=options.interactive!==false;
+    const count=options.count||(interactive?55:18);
+    let mx=-1000,my=-1000;
+    const particles=Array.from({length:count},()=>({
+        x:Math.random()*canvas.width,y:Math.random()*canvas.height,
+        vx:(Math.random()-0.5)*0.3,vy:(Math.random()-0.5)*0.3,
+        size:Math.random()*2.5+0.8,alpha:Math.random()*0.35+0.1
+    }));
+    if(interactive){
+        canvas.addEventListener('mousemove',(e)=>{const rect=canvas.getBoundingClientRect();mx=e.clientX-rect.left;my=e.clientY-rect.top;});
+        canvas.addEventListener('mouseleave',()=>{mx=-1000;my=-1000;});
+    }
+    (function animate(){
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        particles.forEach(p=>{
+            if(interactive){const dx=p.x-mx,dy=p.y-my,dist=Math.sqrt(dx*dx+dy*dy);if(dist<120){const force=(120-dist)/120*2;p.vx+=(dx/dist)*force*0.1;p.vy+=(dy/dist)*force*0.1;}}
+            p.vx*=0.98;p.vy*=0.98;p.x+=p.vx;p.y+=p.vy;
+            if(p.x<0)p.x=canvas.width;if(p.x>canvas.width)p.x=0;
+            if(p.y<0)p.y=canvas.height;if(p.y>canvas.height)p.y=0;
+            ctx.beginPath();ctx.arc(p.x,p.y,p.size,0,Math.PI*2);
+            ctx.fillStyle='rgba(16,185,129,'+p.alpha+')';ctx.fill();
+        });
+        requestAnimationFrame(animate);
+    })();
+};
+const isMobile = window.innerWidth <= 768;
+document.querySelectorAll('.particle-canvas').forEach(c=>window.initParticles(c,{interactive:!isMobile,count:isMobile?20:55}));
+document.querySelectorAll('.particle-canvas-ambient').forEach(c=>window.initParticles(c,{interactive:false,count:18}));
+
+try{animateSlide(document.querySelector('.slide.active'));}catch(e){console.warn(e);}
+</script>
+</body>
+</html>
